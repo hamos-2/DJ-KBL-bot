@@ -630,7 +630,6 @@ def build_lineup_response(
             t_starters = t_lineup.get("starters", [])
             t_foreign = ", ".join(t_lineup.get("foreign_players", []))
             t_aq = t_lineup.get("asian_quota", "")
-            t_bench = ", ".join(t_lineup.get("key_bench", [])[:4])
 
             # Check if target_team has a game in sorted_games to pull live Daum starters & board image
             t_game = next(
@@ -657,6 +656,15 @@ def build_lineup_response(
                 target_team, t_starters, is_official_daum=t_is_official
             )
             t_starters = t_verify["verified_starters"]
+            starter_names = {str(s.get("name") or "").strip() for s in t_starters}
+            bench_candidates = [
+                n for n in (
+                    list(t_lineup.get("key_bench", []))
+                    + [str(s.get("name") or "").strip() for s in t_lineup.get("starters", [])]
+                )
+                if n and n not in starter_names
+            ]
+            t_bench = ", ".join(list(dict.fromkeys(bench_candidates))[:4]) or "로테이션 대기"
 
             if base_url:
                 import hashlib
@@ -821,11 +829,10 @@ def build_lineup_response(
                 f"※ KBL 공식 제출 확정 베스트 5"
             )
         else:
-            status_badge = "[공식 라인업 발표 준비 중]"
+            status_badge = "⏳ 공식 라인업 발표 준비 중"
             title_tag = "[준비중]"
             card_desc = (
-                f"{status_badge}\n"
-                f"※ 경기 시작 20~30분 전 공식 발표\n\n"
+                f"{status_badge} (경기 20~30분 전 공개)\n\n"
                 f"[홈팀 예상] {home}{h_coach_str}\n"
                 f"────────────────────\n"
                 f"{h_players_lines}\n\n"
@@ -1929,9 +1936,10 @@ def build_team_standings_response(
         rank = s.get("rank", idx)
         raw_team = s.get("team", "?")
         team = team_alias.get(raw_team, raw_team)
-        wins = s.get("wins", 0)
-        losses = s.get("losses", 0)
-        wpct = float(s.get("wpct") or 0.0)
+        wins = int(s.get("wins") or 0)
+        losses = int(s.get("losses") or 0)
+        total_games = wins + losses
+        wpct = round(wins / total_games, 3) if total_games > 0 else float(s.get("wpct") or 0.0)
         gb = s.get("gb", "0.0")
         gb_str = "선두" if str(gb) in ("0", "0.0", "-") else f"{gb}차"
         fav = "⭐" if favorite_team and raw_team == favorite_team else ""
@@ -2604,6 +2612,9 @@ def build_cheering_response(
                 ),
                 thumbnail_url=get_team_logo(home),
                 buttons=card_btns,
+                fixed_ratio=True,
+                width=300,
+                height=300,
             )
         )
 
