@@ -774,8 +774,8 @@ async def get_user_prediction_rank(
 # Dynamic in-season roster & lineup cache
 # ---------------------------------------------------------------------------
 
-_ROSTER_DYNAMIC_KEY = "kbl:roster:dynamic_store:v2026_11_02"
-_ROSTER_TRANSACTIONS_KEY = "kbl:roster:transactions:v2026_11_02"
+_ROSTER_DYNAMIC_KEY = "kbl:roster:dynamic_store:v2026_12_01"
+_ROSTER_TRANSACTIONS_KEY = "kbl:roster:transactions:v2026_12_01"
 
 
 async def save_dynamic_roster_cache(data: dict[str, Any]) -> None:

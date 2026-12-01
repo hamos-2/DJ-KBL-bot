@@ -587,7 +587,7 @@ class RosterManager:
             team = self._normalize_team(str(np.get("team") or "").strip())
             if not name or team not in self.EXPECTED_TEAMS or np.get("is_retire"):
                 continue
-            if name == "함지훈" or (team == "SK" and name == "김선형"):
+            if name == "함지훈" or (team == "SK" and name == "김선형") or (team == "DB" and name == "앨런 윌리엄스"):
                 continue
 
             pos = self._normalize_pos(np.get("pos"))
@@ -609,10 +609,10 @@ class RosterManager:
                         exact_p["pos"] = pos
                     updated += 1
             elif gp >= 1:
-                # Check if an existing player (excluding homonym 이정현) transferred teams
+                # Check if an existing player (excluding homonyms 이정현, 최승욱) transferred teams
                 other_p = (
                     next((p for p in self._players if p["name"] == name), None)
-                    if name != "이정현"
+                    if name not in {"이정현", "최승욱"}
                     else None
                 )
                 if other_p and other_p["team"] != team:
