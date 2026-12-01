@@ -1281,7 +1281,13 @@ async def _dispatch_command(
             targets = await _collect_live_score_targets(today_g, fav_team, game_service)
             if targets:
                 return build_live_score_response(targets, favorite_team=fav_team)
-        return build_today_games_response(today_g, favorite_team=fav_team)
+        upcoming_g: list[dict[str, Any]] = []
+        if not today_g:
+            try:
+                upcoming_g = await game_service.get_kbl_schedule(db, days=14, limit=6)
+            except Exception:
+                upcoming_g = []
+        return build_today_games_response(today_g, favorite_team=fav_team, upcoming_games=upcoming_g)
 
     # 12. Team / Matchup Search (#KT vs LG, SK vs KCC, #현대모비스, etc.)
     parsed = parse_matchup_query(u)
@@ -1293,7 +1299,13 @@ async def _dispatch_command(
     # Default behaviour depending on endpoint
     if default_mode == "today":
         today_g = await game_service.get_today_games(db)
-        return build_today_games_response(today_g, favorite_team=fav_team)
+        upcoming_g = []
+        if not today_g:
+            try:
+                upcoming_g = await game_service.get_kbl_schedule(db, days=14, limit=6)
+            except Exception:
+                upcoming_g = []
+        return build_today_games_response(today_g, favorite_team=fav_team, upcoming_games=upcoming_g)
 
     return None
 
@@ -1793,13 +1805,71 @@ async def match_search(
         return _json_200(build_error_response())
 
 
+async def _attach_live_top_players(snapshots: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Attach cached today's top 2 performers per club onto LIVE/FINAL snapshots from Redis
+    (O(1) single-blob read, zero external HTTP requests on the user path).
+    """
+    if not snapshots:
+        return snapshots
+    try:
+        from services.roster.manager import get_roster_manager
+        roster_mgr = get_roster_manager()
+        teams_needed: set[str] = set()
+        for s in snapshots:
+            if s.get("status") in ("LIVE", "FINAL"):
+                if s.get("home_team"):
+                    teams_needed.add(str(s["home_team"]))
+                if s.get("away_team"):
+                    teams_needed.add(str(s["away_team"]))
+        if not teams_needed:
+            return snapshots
+
+        team_player_names: dict[str, list[str]] = {}
+        all_names: list[str] = []
+        for t in teams_needed:
+            p_names = [p["name"] for p in roster_mgr.get_players(team=t) if p.get("name")]
+            team_player_names[t] = p_names
+            all_names.extend(p_names)
+
+        if not all_names:
+            return snapshots
+
+        box_map = await get_players_today_boxscores_bulk(all_names)
+        if not box_map:
+            return snapshots
+
+        enriched: list[dict[str, Any]] = []
+        for s in snapshots:
+            s_copy = dict(s)
+            if s_copy.get("status") in ("LIVE", "FINAL"):
+                for side_key, out_key in (("home_team", "home_top_players"), ("away_team", "away_top_players")):
+                    t_name = str(s_copy.get(side_key) or "")
+                    cands: list[dict[str, Any]] = []
+                    for pn in team_player_names.get(t_name, []):
+                        rec = box_map.get(pn)
+                        if isinstance(rec, dict):
+                            pts = int(rec.get("pts") or 0)
+                            reb = int(rec.get("reb") or 0)
+                            ast = int(rec.get("ast") or 0)
+                            if pts > 0 or reb > 0 or ast > 0:
+                                cands.append({"name": pn, "pts": pts, "reb": reb, "ast": ast})
+                    if cands:
+                        cands.sort(key=lambda x: (-x["pts"], -x["reb"], -x["ast"]))
+                        s_copy[out_key] = cands[:2]
+            enriched.append(s_copy)
+        return enriched
+    except Exception:
+        return snapshots
+
+
 async def _collect_live_score_targets(
     today_games: list[dict[str, Any]],
     fav_team: str | None,
     game_service: GameService,
 ) -> list[dict[str, Any]]:
     """
-    Collect and enrich LIVE games with fresh Redis 5s snapshots.
+    Collect and enrich LIVE games with fresh Redis 5s snapshots and cached TOP performers.
     If no LIVE games exist, fall back to favorite team's FINAL game today.
     """
     live_games = [g for g in today_games if g.get("status") == "LIVE"]
@@ -1814,7 +1884,8 @@ async def _collect_live_score_targets(
             except Exception:
                 return g
 
-        return list(await asyncio.gather(*(_enrich(g) for g in live_games)))
+        snaps = list(await asyncio.gather(*(_enrich(g) for g in live_games)))
+        return await _attach_live_top_players(snaps)
 
     fav_g = next(
         (
@@ -1825,7 +1896,7 @@ async def _collect_live_score_targets(
         ),
         None,
     )
-    return [fav_g] if fav_g else []
+    return await _attach_live_top_players([fav_g]) if fav_g else []
 
 
 @router.post("/live-score")
@@ -1863,10 +1934,18 @@ async def live_score(
                     today_g[0],
                 )
                 return _json_200(build_live_score_response(fav_sched, favorite_team=fav_team))
-            return _json_200(build_today_games_response([], favorite_team=fav_team))
+            upcoming_g: list[dict[str, Any]] = []
+            try:
+                upcoming_g = await game_service.get_kbl_schedule(db, days=14, limit=6)
+            except Exception:
+                upcoming_g = []
+            return _json_200(
+                build_today_games_response([], favorite_team=fav_team, upcoming_games=upcoming_g)
+            )
 
         snapshot = await game_service.get_live_snapshot(target_id)
-        return _json_200(build_live_score_response(snapshot))
+        enriched_list = await _attach_live_top_players([snapshot])
+        return _json_200(build_live_score_response(enriched_list[0]))
     except GameNotFoundError as exc:
         await db.rollback()
         logger.warning("Live snapshot not found", game_id=raw_id)

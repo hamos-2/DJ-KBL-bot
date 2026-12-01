@@ -1360,21 +1360,67 @@ def build_game_summary_response(
 def build_today_games_response(
     games: list[dict[str, Any]],
     favorite_team: str | None = None,
+    upcoming_games: list[dict[str, Any]] | None = None,
 ) -> KakaoSkillResponse:
     """
     Build a compact Skill response that lists today's games (with favorite team highlighted).
+    When no games are scheduled today (e.g. FIBA break or rest day), previews the nearest
+    upcoming matches right inside the card.
     """
     if not games:
+        preview_list = [g for g in (upcoming_games or []) if isinstance(g, dict)]
+        sorted_upcoming = sorted(
+            preview_list,
+            key=lambda g: (
+                0 if favorite_team and favorite_team in (g.get("home_team"), g.get("away_team")) else 1,
+                str(g.get("start_time") or ""),
+            ),
+        )
+
+        # Compute D-Day to the earliest upcoming game across all scheduled games
+        d_day_note = "하단 버튼을 눌러 이번 주 전체 일정을 확인하세요."
+        earliest_dt: datetime | None = None
+        for ug in preview_list:
+            st = ug.get("start_time")
+            if st:
+                try:
+                    dt = datetime.fromisoformat(str(st).replace("Z", "+00:00")).astimezone(_KST)
+                    if earliest_dt is None or dt < earliest_dt:
+                        earliest_dt = dt
+                except Exception:
+                    pass
+        if earliest_dt is not None:
+            now_kst = datetime.now(_KST).date()
+            delta_days = (earliest_dt.date() - now_kst).days
+            d_tag = f"D-{delta_days}" if delta_days > 0 else "곧 재개"
+            d_day_note = f"다음 경기 {earliest_dt.strftime('%m.%d')}({_WEEKDAYS_KO[earliest_dt.weekday()]}) {d_tag}"
+
+        empty_items: list[dict[str, Any]] = [{
+            "title": "오늘 예정된 KBL 경기가 없습니다.",
+            "description": d_day_note,
+            "imageUrl": DEFAULT_SPORTS_LOGO,
+        }]
+
+        for ug in sorted_upcoming[:3]:
+            u_home = ug.get("home_team", "?")
+            u_away = ug.get("away_team", "?")
+            u_arena = _short_arena(ug.get("arena"))
+            u_time = _format_kst_datetime(ug.get("start_time"), include_date=True) or "일정 예정"
+            u_fav = "⭐ " if favorite_team and favorite_team in (u_home, u_away) else ""
+            u_desc = f"{u_time} | {u_arena}" if u_arena else u_time
+            empty_items.append({
+                "title": f"{u_fav}📅 {u_home} vs {u_away}"[:35],
+                "description": u_desc[:30],
+                "imageUrl": get_team_logo(u_home),
+                "link": {"web": "https://sports.daum.net/schedule/kbl"},
+            })
+
         card = _list_card(
-            header_title="🏀 오늘의 KBL 경기",
-            items=[{
-                "title": "오늘 예정된 KBL 경기가 없습니다.",
-                "description": "하단 버튼을 눌러 이번 주 전체 일정을 확인하세요.",
-                "imageUrl": DEFAULT_SPORTS_LOGO,
-            }],
+            header_title="🏀 오늘의 KBL 경기" if not sorted_upcoming else "🏀 오늘의 KBL 경기 · 다음 일정",
+            items=empty_items,
             buttons=[
-                _msg_btn("📅 경기 일정 보기", "일정"),
-                _msg_btn("🏆 정규리그 순위", "팀순위"),
+                _msg_btn("📅 전체 일정 보기", "일정"),
+                _msg_btn("🗳️ 다음 경기 승부예측", "승부예측"),
             ],
         )
         return KakaoSkillResponse(
@@ -3008,7 +3054,8 @@ def build_settings_response(
         f"• 경기 시작 10분 전 : {on_off(start_on)}\n"
         f"• 경기 종료 및 결과 : {on_off(end_on)}\n"
         f"• 4Q 클러치 접전    : {on_off(clutch_on)}\n"
-        f"• 경기 승부예측 알림: {on_off(pred_on)}"
+        f"• 경기 승부예측 알림: {on_off(pred_on)}\n"
+        f"※ 카톡 자동 푸시는 비즈니스 채널 연동 준비 중이며, 현재 설정은 봇 접속 시 우선 노출에 반영됩니다."
     )
 
     import urllib.parse
@@ -3258,6 +3305,40 @@ def _build_live_score_item_card(snapshot: dict[str, Any]) -> dict[str, Any]:
         ot_label = f"연장{p_num - 4}차" if p_num > 5 else "연장(OT)"
         item_list.append({"title": ot_label[:6], "description": f"{home} {ot_h} : {ot_a} {away}"})
 
+    # In-chat live/final player boxscore report (TOP 2 performers per club, Kakao itemList safe)
+    if status in ("LIVE", "FINAL"):
+        def _fmt_top_performers(plist: Any) -> str:
+            if not isinstance(plist, list) or not plist:
+                return ""
+            parts: list[str] = []
+            for p in plist[:2]:
+                if not isinstance(p, dict) or not p.get("name"):
+                    continue
+                p_name = str(p["name"]).strip()
+                pts = int(p.get("pts") or 0)
+                reb = int(p.get("reb") or 0)
+                ast = int(p.get("ast") or 0)
+                stat_bits = f"{pts}점"
+                if reb >= 5 and reb >= ast:
+                    stat_bits += f"{reb}R"
+                elif ast >= 4:
+                    stat_bits += f"{ast}A"
+                parts.append(f"{p_name} {stat_bits}")
+            return " · ".join(parts)
+
+        h_top_str = _fmt_top_performers(snapshot.get("home_top_players"))
+        a_top_str = _fmt_top_performers(snapshot.get("away_top_players"))
+        if h_top_str:
+            item_list.append({
+                "title": f"{home[:4]}TOP"[:6],
+                "description": h_top_str[:30],
+            })
+        if a_top_str:
+            item_list.append({
+                "title": f"{away[:4]}TOP"[:6],
+                "description": a_top_str[:30],
+            })
+
     if p_num >= 5:
         period_str = f"연장{p_num - 4}차" if p_num > 5 else "연장(OT)"
     else:
@@ -3459,7 +3540,7 @@ def build_notice_response() -> KakaoSkillResponse:
         },
         {
             "title": "⚙️ 내 응원팀 설정 & 맞춤 알림 안내",
-            "description": "시작·종료·클러치 상황별 맞춤 푸시 알림",
+            "description": "응원팀 우선 노출 (카톡 자동 푸시 연동 준비 중)",
             "imageUrl": DEFAULT_SPORTS_LOGO,
             "link": {"web": "https://pf.kakao.com/_pxgeWX"},
         },
