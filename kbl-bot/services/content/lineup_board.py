@@ -470,6 +470,14 @@ def _download_image_cached(url: str | None) -> Image.Image | None:
     """Download an image (player avatar or team logo) with local disk caching and retry."""
     if not url:
         return None
+    if url.endswith("/static/kbl-bot-logo.png"):
+        local_logo = Path(__file__).resolve().parents[2] / "static" / "kbl-bot-logo.png"
+        if local_logo.is_file():
+            try:
+                with Image.open(local_logo) as im:
+                    return im.convert("RGBA")
+            except Exception:
+                pass
     norm_url = url.replace("http://", "https://")
     key = hashlib.md5(norm_url.encode("utf-8")).hexdigest()
     cache_path = _AVATAR_DIR / f"{key}.png"

@@ -172,6 +172,19 @@ async def kakao_unhandled_exception_handler(
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
+@app.get("/static/kbl-bot-logo.png", tags=["assets"])
+async def kbl_bot_logo() -> Response:
+    """Serve the official KBL봇 brand logo (640x640 PNG) for Kakao card thumbnails."""
+    logo_file = STATIC_DIR / "kbl-bot-logo.png"
+    if logo_file.is_file():
+        return Response(
+            content=logo_file.read_bytes(),
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=604800"},
+        )
+    return JSONResponse(status_code=404, content={"detail": "Logo not found"})
+
+
 @app.get("/health", tags=["internal"])
 async def internal_health() -> JSONResponse:
     """Internal HTTP health probe for Docker / load balancer."""

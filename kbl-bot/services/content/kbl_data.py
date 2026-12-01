@@ -1,6 +1,7 @@
 """KBL teams, players, standings computation, and Daum News/Highlights parsers."""
 
 import html
+import os
 import re
 import urllib.parse
 from datetime import datetime, timedelta, timezone
@@ -85,7 +86,11 @@ TEAM_INFO: dict[str, dict[str, str]] = {
 
 # Daum/Kakao Sports Official 300x300 PNG Logo CDN lookup
 TEAM_LOGOS: dict[str, str] = {k: v["logo_url"] for k, v in TEAM_INFO.items()}
-DEFAULT_SPORTS_LOGO: str = "https://search1.kakaocdn.net/thumb/R300x300.fpng/?fname=http%3A%2F%2Ft1.daumcdn.net%2Fmedia%2Fimg-section%2Fsports%2Fmeta%2Fsports_meta_2026.png"
+_PUBLIC_BASE_URL: str = (
+    os.getenv("PUBLIC_BASE_URL", "https://activity-lexmark-insert-styles.trycloudflare.com").strip().rstrip("/")
+    or "https://activity-lexmark-insert-styles.trycloudflare.com"
+)
+DEFAULT_SPORTS_LOGO: str = f"{_PUBLIC_BASE_URL}/static/kbl-bot-logo.png"
 
 
 def get_team_logo(team: str | None) -> str:
