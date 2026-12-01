@@ -182,6 +182,7 @@ class RosterManager:
                         errors.append(f"[Rule 8] Player {p_name} has non-numeric {stat_k}: {val}")
 
         # 9. Bench Player Integrity (No duplicates, ghost players, or excluded legends in key_bench)
+        known_homonyms = {"이정현", "최승욱"}
         all_bench_names: dict[str, str] = {}
         for team in self.EXPECTED_TEAMS:
             info = self._lineups.get(team, {})
@@ -192,7 +193,7 @@ class RosterManager:
                     errors.append("[Rule 6] Critical invariant broken: Retired player 함지훈 found in bench")
                 if team == "SK" and b_name_clean == "김선형":
                     errors.append("[Rule 6] Critical invariant broken: 김선형 found in SK bench")
-                if b_name_clean in all_bench_names and b_name_clean != "이정현":
+                if b_name_clean in all_bench_names and b_name_clean not in known_homonyms:
                     errors.append(f"[Rule 5] Duplicate bench player across clubs: {b_name_clean} in {all_bench_names[b_name_clean]} and {team}")
                 all_bench_names[b_name_clean] = team
 
@@ -200,7 +201,7 @@ class RosterManager:
                 for other_team, other_info in self._lineups.items():
                     if other_team != team:
                         other_starters = {s.get("name") for s in other_info.get("starters", [])}
-                        if b_name_clean in other_starters and b_name_clean != "이정현":
+                        if b_name_clean in other_starters and b_name_clean not in known_homonyms:
                             errors.append(f"[Rule 5] Ghost player {b_name_clean}: in {team} bench but starts for {other_team}")
 
         is_valid = len(errors) == 0
