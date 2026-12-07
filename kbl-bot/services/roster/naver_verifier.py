@@ -8,6 +8,7 @@ before lineups are published to users.
 
 from __future__ import annotations
 
+import os
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -15,6 +16,7 @@ from typing import Any
 import httpx
 
 from core.logging import get_logger
+from core.season import get_season_years
 import services.content.kbl_data as kbl_data
 
 logger = get_logger("service.roster.naver_verifier")
@@ -23,14 +25,32 @@ NAVER_SEASON_CODE_2026_2027 = 49
 _NAVER_PLAYERS_API = (
     "https://api-gw.sports.naver.com/statistics/categories/kbl/seasons/{season_code}/players"
 )
-_NAVER_HEADERS = {
-    "Referer": f"https://m.sports.naver.com/basketball/record/kbl?seasonCode={NAVER_SEASON_CODE_2026_2027}",
-    "Origin": "https://m.sports.naver.com",
-    "User-Agent": (
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
-        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
-    ),
-}
+
+
+def get_current_naver_season_code() -> int:
+    """
+    Compute the active Naver Sports KBL seasonCode dynamically from KST season rollover.
+    (2026-27 -> 49, 2027-28 -> 50, ...). Supports KBL_NAVER_SEASON_CODE env override.
+    """
+    env_code = os.getenv("KBL_NAVER_SEASON_CODE", "").strip()
+    if env_code.isdigit():
+        return int(env_code)
+    start_year, _ = get_season_years()
+    return NAVER_SEASON_CODE_2026_2027 + (start_year - 2026)
+
+
+def _build_naver_headers(season_code: int) -> dict[str, str]:
+    return {
+        "Referer": f"https://m.sports.naver.com/basketball/record/kbl?seasonCode={season_code}",
+        "Origin": "https://m.sports.naver.com",
+        "User-Agent": (
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+            "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        ),
+    }
+
+
+_NAVER_HEADERS = _build_naver_headers(NAVER_SEASON_CODE_2026_2027)
 
 _NAVER_TEAM_MAP: dict[str, str] = {
     "SK": "SK",
@@ -115,14 +135,16 @@ def _parse_naver_player(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def fetch_naver_season_players_sync(
-    season_code: int = NAVER_SEASON_CODE_2026_2027,
+    season_code: int | None = None,
     timeout: float = 1.5,
     force_refresh: bool = False,
 ) -> list[dict[str, Any]]:
     """
-    Fetch active KBL player records from Naver Sports (seasonCode=49) synchronously.
-    Uses a 15-minute in-memory TTL cache and returns [] gracefully on network timeout.
+    Fetch active KBL player records from Naver Sports synchronously.
+    Uses dynamic KBL seasonCode rollover and a 15-minute in-memory TTL cache.
     """
+    if season_code is None:
+        season_code = get_current_naver_season_code()
     now = time.monotonic()
     if not force_refresh and season_code in _NAVER_CACHE:
         ts, cached_players = _NAVER_CACHE[season_code]
@@ -134,7 +156,7 @@ def fetch_naver_season_players_sync(
     try:
         # Note: verify=False is intentionally retained for api-gw.sports.naver.com because
         # verified TLS/certifi handshakes on OCI VPS trigger WAF ReadTimeout on this host.
-        with httpx.Client(headers=_NAVER_HEADERS, timeout=timeout, verify=False) as client:
+        with httpx.Client(headers=_build_naver_headers(season_code), timeout=timeout, verify=False) as client:
             for page in range(1, 8):
                 resp = client.get(
                     url,
@@ -166,11 +188,13 @@ def fetch_naver_season_players_sync(
 
 
 async def fetch_naver_season_players(
-    season_code: int = NAVER_SEASON_CODE_2026_2027,
+    season_code: int | None = None,
     timeout: float = 2.5,
     force_refresh: bool = False,
 ) -> list[dict[str, Any]]:
     """Async counterpart to fetch_naver_season_players_sync."""
+    if season_code is None:
+        season_code = get_current_naver_season_code()
     now = time.monotonic()
     if not force_refresh and season_code in _NAVER_CACHE:
         ts, cached_players = _NAVER_CACHE[season_code]
@@ -180,7 +204,7 @@ async def fetch_naver_season_players(
     url = _NAVER_PLAYERS_API.format(season_code=season_code)
     players: list[dict[str, Any]] = []
     try:
-        async with httpx.AsyncClient(headers=_NAVER_HEADERS, timeout=timeout, verify=False) as client:
+        async with httpx.AsyncClient(headers=_build_naver_headers(season_code), timeout=timeout, verify=False) as client:
             for page in range(1, 8):
                 resp = await client.get(
                     url,
@@ -215,12 +239,14 @@ def cross_verify_lineup(
     candidate_starters: list[dict[str, Any]],
     naver_players: list[dict[str, Any]] | None = None,
     is_official_daum: bool = False,
-    season_code: int = NAVER_SEASON_CODE_2026_2027,
+    season_code: int | None = None,
 ) -> dict[str, Any]:
     """
-    Cross-verify a club's starting 5 against Naver Sports seasonCode=49 records
+    Cross-verify a club's starting 5 against Naver Sports season records
     and core integrity rules (no retired legends, no transferred-out players).
     """
+    if season_code is None:
+        season_code = get_current_naver_season_code()
     norm_team = normalize_naver_team(team) or team
     naver_list = naver_players if naver_players is not None else []
     naver_by_team_name: dict[tuple[str, str], dict[str, Any]] = {
@@ -329,12 +355,14 @@ def verify_and_enrich_starters_sync(
 
 
 def run_full_lineup_cross_verification(
-    season_code: int = NAVER_SEASON_CODE_2026_2027,
+    season_code: int | None = None,
 ) -> dict[str, Any]:
     """
     Cross-verify all 10 KBL clubs' TEAM_LINEUPS and KBL_PLAYERS against
-    Naver Sports (seasonCode=49). Returns a complete audit summary.
+    active Naver Sports season records. Returns a complete audit summary.
     """
+    if season_code is None:
+        season_code = get_current_naver_season_code()
     naver_players = fetch_naver_season_players_sync(
         season_code=season_code,
         timeout=4.0,

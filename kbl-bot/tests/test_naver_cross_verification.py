@@ -68,3 +68,18 @@ def test_build_lineup_response_includes_naver_verification_and_updated_roster() 
     assert "오마리 스펠맨" in desc
     assert "제로드 존스" in desc
     assert "교차검증" not in desc
+
+
+def test_dynamic_naver_season_code_rollover(monkeypatch):
+    from services.roster.naver_verifier import get_current_naver_season_code
+
+    monkeypatch.delenv("KBL_NAVER_SEASON_CODE", raising=False)
+    monkeypatch.setattr("services.roster.naver_verifier.get_season_years", lambda: (2026, 2027))
+    assert get_current_naver_season_code() == 49
+
+    monkeypatch.setattr("services.roster.naver_verifier.get_season_years", lambda: (2027, 2028))
+    assert get_current_naver_season_code() == 50
+
+    monkeypatch.setenv("KBL_NAVER_SEASON_CODE", "52")
+    assert get_current_naver_season_code() == 52
+

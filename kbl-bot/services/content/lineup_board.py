@@ -485,8 +485,11 @@ def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageF
     return ImageFont.load_default()
 
 
+_AVATAR_CACHE_TTL_SEC = 14 * 86400  # Refresh player portraits every 14 days for transfers & new season shoots
+
+
 def _download_image_cached(url: str | None) -> Image.Image | None:
-    """Download an image (player avatar or team logo) with local disk caching and retry."""
+    """Download an image (player avatar or team logo) with 14-day TTL local disk caching and retry."""
     if not url:
         return None
     if url.endswith("/static/kbl-bot-logo.png"):
@@ -500,10 +503,14 @@ def _download_image_cached(url: str | None) -> Image.Image | None:
     norm_url = url.replace("http://", "https://")
     key = hashlib.md5(norm_url.encode("utf-8")).hexdigest()
     cache_path = _AVATAR_DIR / f"{key}.png"
+    stale_fallback_exists = False
     if cache_path.exists():
         try:
-            with Image.open(cache_path) as im:
-                return im.convert("RGBA")
+            age_sec = time.time() - cache_path.stat().st_mtime
+            if age_sec < _AVATAR_CACHE_TTL_SEC:
+                with Image.open(cache_path) as im:
+                    return im.convert("RGBA")
+            stale_fallback_exists = True
         except Exception:
             pass
 
@@ -522,6 +529,13 @@ def _download_image_cached(url: str | None) -> Image.Image | None:
                 return img
         except Exception:
             continue
+
+    if stale_fallback_exists:
+        try:
+            with Image.open(cache_path) as im:
+                return im.convert("RGBA")
+        except Exception:
+            pass
     return None
 
 
