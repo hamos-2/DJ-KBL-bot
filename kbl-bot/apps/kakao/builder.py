@@ -2378,16 +2378,21 @@ def build_team_players_menu_response(
             ),
         ],
     )
-    quick_replies = [
-        QuickReply(label="🏀 SK 선수", messageText="SK 선수"),
-        QuickReply(label="🏀 KT 선수", messageText="KT 선수"),
-        QuickReply(label="🏀 DB 선수", messageText="DB 선수"),
-        QuickReply(label="🏀 LG 선수", messageText="LG 선수"),
-        QuickReply(label="🏀 KCC 선수", messageText="KCC 선수"),
-        QuickReply(label="🏀 소노 선수", messageText="소노 선수"),
-        QuickReply(label="🏀 모비스 선수", messageText="현대모비스 선수"),
-        QuickReply(label="🏀 정관장 선수", messageText="정관장 선수"),
-        QuickReply(label="🏀 가스공사 선수", messageText="한국가스공사 선수"),
+    all_club_qrs = [
+        ("SK", QuickReply(label="🏀 SK 선수", messageText="SK 선수")),
+        ("KT", QuickReply(label="🏀 KT 선수", messageText="KT 선수")),
+        ("삼성", QuickReply(label="🏀 삼성 선수", messageText="삼성 선수")),
+        ("DB", QuickReply(label="🏀 DB 선수", messageText="DB 선수")),
+        ("LG", QuickReply(label="🏀 LG 선수", messageText="LG 선수")),
+        ("KCC", QuickReply(label="🏀 KCC 선수", messageText="KCC 선수")),
+        ("소노", QuickReply(label="🏀 소노 선수", messageText="소노 선수")),
+        ("현대모비스", QuickReply(label="🏀 모비스 선수", messageText="현대모비스 선수")),
+        ("정관장", QuickReply(label="🏀 정관장 선수", messageText="정관장 선수")),
+        ("한국가스공사", QuickReply(label="🏀 가스공사 선수", messageText="한국가스공사 선수")),
+    ]
+    if favorite_team:
+        all_club_qrs.sort(key=lambda pair: 0 if pair[0] == favorite_team else 1)
+    quick_replies = [qr for _, qr in all_club_qrs[:9]] + [
         QuickReply(label="🏠 홈으로", messageText="처음으로"),
     ]
     return KakaoSkillResponse(

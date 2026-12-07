@@ -457,7 +457,7 @@ class IngestionWorker:
                 naver_players = await fetch_naver_season_players(timeout=2.5)
                 if naver_players:
                     n_res = roster_mgr.sync_from_naver_season_roster(naver_players)
-                    if n_res["added"] > 0 or n_res["transferred"] > 0:
+                    if n_res["added"] > 0 or n_res["transferred"] > 0 or n_res["updated"] > 0:
                         any_change = True
             except Exception as n_err:
                 logger.debug("Naver Season 49 sync skipped", error=str(n_err))

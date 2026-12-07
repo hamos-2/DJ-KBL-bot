@@ -220,7 +220,14 @@ PLAYER_PHOTO_URLS: dict[str, str] = {
     "케빈 켐바오": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291778.jpg",
     "강지훈": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291855.jpg",
     "신지원": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291856.jpg",
-    "스카티 제임스": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291881.jpg"
+    "스카티 제임스": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291881.jpg",
+    "오마리 스펠맨": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291475.jpg",
+    "제로드 존스": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291626.jpg",
+    "올루페미 올루조비": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291889.jpg",
+    "이채형": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291934.jpg",
+    "이동근": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291962.jpg",
+    "손유찬": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291946.jpg",
+    "구민교": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291949.jpg",
 }
 
 import time
@@ -316,6 +323,18 @@ def invalidate_lineup_caches(game_id: str | None = None) -> None:
     # Always clear board image cache so updated starters/numbers re-render immediately
     _BOARD_IMAGE_MEMORY_CACHE.clear()
 
+
+
+def register_player_photo_id(player_name: str, player_id: str | None) -> str | None:
+    """Dynamically register a Daum CDN player photo URL using official KBL player_id."""
+    clean_name = str(player_name or "").strip()
+    clean_id = str(player_id or "").strip()
+    if not clean_name or not clean_id.isdigit():
+        return None
+    url = f"https://t1.daumcdn.net/media/img-section/sports13/player/10/{clean_id}.jpg"
+    if clean_name not in PLAYER_PHOTO_URLS:
+        PLAYER_PHOTO_URLS[clean_name] = url
+    return url
 
 
 def get_player_photo_url(player_name: str) -> str | None:
@@ -1478,8 +1497,19 @@ def render_single_player_banner_png(
         outline=(210, 218, 232, 255),
         width=4,
     )
-    avatar = _make_circular_avatar(_download_image_cached(p_url), diameter=192)
-    img.paste(avatar, (cx - 96, cy - 96), avatar)
+    raw_portrait = _download_image_cached(p_url)
+    if raw_portrait is not None:
+        avatar = _make_circular_avatar(raw_portrait, diameter=192)
+        img.paste(avatar, (cx - 96, cy - 96), avatar)
+    else:
+        # Clean jersey-number / initial badge when official headshot is not yet uploaded
+        draw.ellipse(
+            (cx - 96, cy - 96, cx + 96, cy + 96),
+            fill=(238, 243, 252, 255),
+        )
+        badge_txt = f"#{no}" if no else name[:2]
+        draw.text((cx, cy - 6), badge_txt, font=_load_font(52, bold=True), fill=(37, 99, 235, 255), anchor="mm")
+        draw.text((cx, cy + 44), t_clean[:4], font=_load_font(18, bold=True), fill=(100, 116, 139, 255), anchor="mm")
 
     t_logo = _download_image_cached(t_url)
     if t_logo:

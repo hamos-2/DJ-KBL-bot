@@ -594,6 +594,14 @@ class RosterManager:
             no = str(np.get("no") or "0").strip() or "0"
             gp = int(np.get("gp") or 0)
 
+            # Auto-register official KBL player_id -> Daum CDN headshot URL for mid-season arrivals & rookies
+            if np.get("player_id"):
+                try:
+                    from services.content.lineup_board import register_player_photo_id
+                    register_player_photo_id(name, str(np["player_id"]))
+                except Exception:
+                    pass
+
             exact_p = next(
                 (p for p in self._players if p["name"] == name and p["team"] == team),
                 None,
