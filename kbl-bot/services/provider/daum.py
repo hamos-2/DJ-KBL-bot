@@ -485,15 +485,18 @@ class DaumSportsDataProvider(SportsDataProvider):
                             "imageUrl": img_url or fallback_logo,
                             "time": f"{cp_name} · {mm_dd}".strip(" ·"),
                             "source": cp_name,
+                            "created_at": created_raw,
                         }
                     )
                 if game_list:
+                    game_list.sort(key=lambda a: str(a.get("created_at") or ""), reverse=True)
                     per_game_articles.append(game_list)
 
             match_articles: list[dict[str, Any]] = []
             if team:
                 for glist in per_game_articles:
                     match_articles.extend(glist)
+                match_articles.sort(key=lambda a: str(a.get("created_at") or ""), reverse=True)
             else:
                 # Interleave round-robin across recent games so general news covers all recent matchups
                 max_len = max((len(gl) for gl in per_game_articles), default=0)

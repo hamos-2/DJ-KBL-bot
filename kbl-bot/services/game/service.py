@@ -97,6 +97,68 @@ def _sort_news_by_team_relevance(
     if coach and len(coach) >= 2:
         player_keywords.add(coach)
 
+    def _parse_news_timestamp(item: dict[str, Any]) -> float:
+        """Extract a sortable epoch timestamp (seconds) from created_at or formatted time text."""
+        import re as _re
+        from datetime import timedelta, timezone
+
+        kst_tz = timezone(timedelta(hours=9))
+        now_kst = datetime.now(kst_tz)
+        created_raw = str(item.get("created_at") or "").strip()
+        if created_raw:
+            try:
+                iso_str = created_raw.replace("Z", "+00:00").replace(" ", "T")
+                dt = datetime.fromisoformat(iso_str)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=kst_tz)
+                return dt.timestamp()
+            except Exception:
+                pass
+
+        time_txt = str(item.get("time") or "").strip()
+        if not time_txt:
+            return 0.0
+
+        # Relative Korean time strings: "15분전", "3시간전", "2일전"
+        m_min = _re.search(r"(\d+)\s*분\s*전", time_txt)
+        if m_min:
+            return (now_kst - timedelta(minutes=int(m_min.group(1)))).timestamp()
+        m_hr = _re.search(r"(\d+)\s*시간\s*전", time_txt)
+        if m_hr:
+            return (now_kst - timedelta(hours=int(m_hr.group(1)))).timestamp()
+        m_day = _re.search(r"(\d+)\s*일\s*전", time_txt)
+        if m_day:
+            return (now_kst - timedelta(days=int(m_day.group(1)))).timestamp()
+
+        # Full date: "2026.12.07" or "2026-12-07 23:47"
+        m_full = _re.search(r"(20\d{2})[.\-/](\d{1,2})[.\-/](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?", time_txt)
+        if m_full:
+            try:
+                y, mo, d = int(m_full.group(1)), int(m_full.group(2)), int(m_full.group(3))
+                hh = int(m_full.group(4) or 0)
+                mm = int(m_full.group(5) or 0)
+                return datetime(y, mo, d, hh, mm, tzinfo=kst_tz).timestamp()
+            except ValueError:
+                pass
+
+        # Short date: "12.07 23:47" or "12.07."
+        m_short = _re.search(r"(\d{1,2})\.(\d{1,2})(?:\.|\s+(\d{1,2}):(\d{2}))?", time_txt)
+        if m_short:
+            try:
+                mo, d = int(m_short.group(1)), int(m_short.group(2))
+                hh = int(m_short.group(3) or 0)
+                mm = int(m_short.group(4) or 0)
+                year = now_kst.year
+                dt = datetime(year, mo, d, hh, mm, tzinfo=kst_tz)
+                # Handle season year rollover (e.g. Jan viewing Dec articles from previous year)
+                if (dt - now_kst).days > 180:
+                    dt = datetime(year - 1, mo, d, hh, mm, tzinfo=kst_tz)
+                return dt.timestamp()
+            except ValueError:
+                pass
+
+        return 0.0
+
     def _score(item: dict[str, Any]) -> int:
         title = item.get("title", "")
         has_player = any(k in title for k in player_keywords)
@@ -119,7 +181,7 @@ def _sort_news_by_team_relevance(
             return 3
         return 4
 
-    return sorted(news_items, key=_score)
+    return sorted(news_items, key=lambda it: (-_parse_news_timestamp(it), _score(it)))
 
 
 class GameService:

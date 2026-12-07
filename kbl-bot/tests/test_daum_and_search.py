@@ -410,3 +410,24 @@ class TestSeasonAwareSearch:
         requested_queries.clear()
         await provider.get_news(team="SK")
         assert any("2026-2027 프로농구 SK" in q for q in requested_queries)
+
+
+def test_team_news_sorted_newest_first() -> None:
+    """Team news must be ordered newest-first rather than letting older star-mention articles jump ahead."""
+    from services.game.service import _sort_news_by_team_relevance
+
+    articles = [
+        {"title": "'안영준 부상 OUT' 서울 SK, 원주 DB 82-65 승", "time": "스포츠조선 · 12.05 19:40", "created_at": "2026-12-05T19:40:00"},
+        {"title": "[화보] 자밀 워니 28점 맹활약 SK 승리", "time": "점프볼 · 12.05 19:22", "created_at": "2026-12-05T19:22:00"},
+        {"title": "LG, 마레이 14리바운드... SK 꺾고 연승", "time": "에스티엔 · 12.07 22:44", "created_at": "2026-12-07T22:44:00"},
+        {"title": "[게임 리포트] LG-SK전 굿윈 20득점", "time": "바스켓코리아 · 12.07 23:47", "created_at": "2026-12-07T23:47:00"},
+    ]
+    ordered = _sort_news_by_team_relevance(articles, "SK")
+    times = [a["time"] for a in ordered]
+    assert times == [
+        "바스켓코리아 · 12.07 23:47",
+        "에스티엔 · 12.07 22:44",
+        "스포츠조선 · 12.05 19:40",
+        "점프볼 · 12.05 19:22",
+    ]
+
