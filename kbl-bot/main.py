@@ -116,7 +116,41 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     worker.start()
     _logger.info("Ingestion worker started", provider=type(provider).__name__)
 
+    # 7. Background pre-warming of 10-club Best-5 player banners (0ms warm cache for users)
+    import asyncio
+
+    async def _prewarm_team_banners() -> None:
+        try:
+            await asyncio.sleep(3.0)
+            from services.content.kbl_data import KBL_PLAYERS, TEAM_LINEUPS
+            from services.content.lineup_board import render_team_starters_banner_png
+
+            warmed = 0
+            for t_code, info in TEAM_LINEUPS.items():
+                starters = [s["name"] for s in info.get("starters", [])] or [
+                    p["name"] for p in KBL_PLAYERS if p.get("team") == t_code
+                ][:5]
+                if starters:
+                    await asyncio.to_thread(
+                        render_team_starters_banner_png, t_code, starters[:3], part_label="(1/2)"
+                    )
+                    warmed += 1
+                    if len(starters) >= 4:
+                        await asyncio.to_thread(
+                            render_team_starters_banner_png, t_code, starters[3:5], part_label="(2/2)"
+                        )
+                        warmed += 1
+                    await asyncio.sleep(0.1)
+            _logger.info("Pre-warmed team player banners", count=warmed)
+        except Exception as exc:
+            _logger.debug("Banner pre-warming skipped (non-fatal)", error=str(exc))
+
+    prewarm_task = asyncio.create_task(_prewarm_team_banners())
+
     yield
+
+    if not prewarm_task.done():
+        prewarm_task.cancel()
 
     # Shutdown
     _logger.info("Shutting down KBL Bot")

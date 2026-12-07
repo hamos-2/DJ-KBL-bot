@@ -283,7 +283,7 @@ def set_cached_game_lineup(
 
 # In-memory rendered PNG image LRU cache (eliminates disk I/O while bounding RAM on 952 MiB OCI)
 _BOARD_IMAGE_MEMORY_CACHE: OrderedDict[str, bytes] = OrderedDict()
-_MAX_BOARD_IMAGE_CACHE_SIZE = 40
+_MAX_BOARD_IMAGE_CACHE_SIZE = 80
 _MAX_BOARD_IMAGE_CACHE_BYTES = 16 * 1024 * 1024  # 16 MiB strict RAM budget
 _RENDER_SEMAPHORE = threading.Semaphore(2)
 
@@ -972,9 +972,11 @@ def render_player_category_banner_png(
         draw.text((cx, 312), full_t, font=font_team, fill=(110, 110, 110, 255), anchor="mm")
         draw.text((cx, 355), "선택 등록/해제", font=font_action, fill=(24, 119, 242, 255), anchor="mm")
 
-    out_buf = io.BytesIO()
-    img.convert("RGB").save(out_buf, format="PNG", optimize=True)
-    png_bytes = out_buf.getvalue()
+    with _RENDER_SEMAPHORE:
+        out_buf = io.BytesIO()
+        img.convert("RGB").save(out_buf, format="PNG", compress_level=1, optimize=False)
+        png_bytes = out_buf.getvalue()
+    set_cached_board_image(banner_path.stem, png_bytes)
     try:
         banner_path.write_bytes(png_bytes)
     except Exception:
@@ -994,10 +996,16 @@ def render_team_starters_banner_png(
 
     sig_payload = f"team_starters_v1:{team}:{part_label}:" + "|".join(player_names)
     sig = hashlib.md5(sig_payload.encode("utf-8")).hexdigest()
+    mem_key = f"banner_{sig}"
+    mem_hit = get_cached_board_image(mem_key)
+    if mem_hit is not None:
+        return mem_hit
     banner_path = _BANNER_DIR / f"banner_{sig}.png"
     if banner_path.exists():
         try:
-            return banner_path.read_bytes()
+            cached_bytes = banner_path.read_bytes()
+            set_cached_board_image(mem_key, cached_bytes)
+            return cached_bytes
         except Exception:
             pass
 
@@ -1044,9 +1052,11 @@ def render_team_starters_banner_png(
         draw.text((cx, 312), f"{team} 주전", font=font_sub, fill=(110, 110, 110, 255), anchor="mm")
         draw.text((cx, 355), "선택 등록/해제", font=font_action, fill=(24, 119, 242, 255), anchor="mm")
 
-    out_buf = io.BytesIO()
-    img.convert("RGB").save(out_buf, format="PNG", optimize=True)
-    png_bytes = out_buf.getvalue()
+    with _RENDER_SEMAPHORE:
+        out_buf = io.BytesIO()
+        img.convert("RGB").save(out_buf, format="PNG", compress_level=1, optimize=False)
+        png_bytes = out_buf.getvalue()
+    set_cached_board_image(banner_path.stem, png_bytes)
     try:
         banner_path.write_bytes(png_bytes)
     except Exception:
@@ -1098,9 +1108,11 @@ def render_all_teams_banner_png(width: int = 800, height: int = 400) -> bytes:
         alias = "모비스" if t == "현대모비스" else ("가스공사" if t == "한국가스공사" else t)
         draw.text((cx, cy + 38), alias, font=font_alias, fill=(40, 40, 40, 255), anchor="mm")
 
-    out_buf = io.BytesIO()
-    img.convert("RGB").save(out_buf, format="PNG", optimize=True)
-    png_bytes = out_buf.getvalue()
+    with _RENDER_SEMAPHORE:
+        out_buf = io.BytesIO()
+        img.convert("RGB").save(out_buf, format="PNG", compress_level=1, optimize=False)
+        png_bytes = out_buf.getvalue()
+    set_cached_board_image(banner_path.stem, png_bytes)
     try:
         banner_path.write_bytes(png_bytes)
     except Exception:
@@ -1150,9 +1162,11 @@ def render_team_home_banner_png(
     draw.text((width // 2, 322), f"2026-2027 KBL 정규리그  |  {arena}", font=font_sub, fill=(85, 92, 105, 255), anchor="mm")
     draw.text((width // 2, 360), "일정  •  선발 라인업  •  경기결과  •  실시간 점수", font=font_hint, fill=(24, 119, 242, 255), anchor="mm")
 
-    out_buf = io.BytesIO()
-    img.convert("RGB").save(out_buf, format="PNG", optimize=True)
-    png_bytes = out_buf.getvalue()
+    with _RENDER_SEMAPHORE:
+        out_buf = io.BytesIO()
+        img.convert("RGB").save(out_buf, format="PNG", compress_level=1, optimize=False)
+        png_bytes = out_buf.getvalue()
+    set_cached_board_image(banner_path.stem, png_bytes)
     try:
         banner_path.write_bytes(png_bytes)
     except Exception:
@@ -1200,9 +1214,11 @@ def render_news_home_banner_png(
     draw.text((width // 2, 322), sub_text, font=font_sub, fill=(85, 92, 105, 255), anchor="mm")
     draw.text((width // 2, 360), "실시간 속보  •  공식 인터뷰  •  하이라이트 영상", font=font_hint, fill=(24, 119, 242, 255), anchor="mm")
 
-    out_buf = io.BytesIO()
-    img.convert("RGB").save(out_buf, format="PNG", optimize=True)
-    png_bytes = out_buf.getvalue()
+    with _RENDER_SEMAPHORE:
+        out_buf = io.BytesIO()
+        img.convert("RGB").save(out_buf, format="PNG", compress_level=1, optimize=False)
+        png_bytes = out_buf.getvalue()
+    set_cached_board_image(banner_path.stem, png_bytes)
     try:
         banner_path.write_bytes(png_bytes)
     except Exception:
@@ -1266,9 +1282,11 @@ def render_onboarding_region_banner_png(
         draw.text((cx, 298 if n > 1 else 322), alias, font=font_name, fill=(22, 24, 29, 255), anchor="mm")
         draw.text((cx, 336 if n > 1 else 360), "응원팀 설정하기", font=font_sub, fill=(24, 119, 242, 255), anchor="mm")
 
-    out_buf = io.BytesIO()
-    img.convert("RGB").save(out_buf, format="PNG", optimize=True)
-    png_bytes = out_buf.getvalue()
+    with _RENDER_SEMAPHORE:
+        out_buf = io.BytesIO()
+        img.convert("RGB").save(out_buf, format="PNG", compress_level=1, optimize=False)
+        png_bytes = out_buf.getvalue()
+    set_cached_board_image(banner_path.stem, png_bytes)
     try:
         banner_path.write_bytes(png_bytes)
     except Exception:
@@ -1409,9 +1427,11 @@ def render_notification_settings_banner_png(
             anchor="mm",
         )
 
-    out_buf = io.BytesIO()
-    img.convert("RGB").save(out_buf, format="PNG", optimize=True)
-    png_bytes = out_buf.getvalue()
+    with _RENDER_SEMAPHORE:
+        out_buf = io.BytesIO()
+        img.convert("RGB").save(out_buf, format="PNG", compress_level=1, optimize=False)
+        png_bytes = out_buf.getvalue()
+    set_cached_board_image(banner_path.stem, png_bytes)
     try:
         banner_path.write_bytes(png_bytes)
     except Exception:
@@ -1443,11 +1463,12 @@ def _new_banner_canvas(
 
 
 def _save_banner_png(img: Image.Image, banner_path: Path) -> bytes:
-    """Encode banner image as optimized RGB PNG and best-effort cache on disk under a 2-render semaphore."""
+    """Encode banner image as fast RGB PNG and cache in memory LRU + disk under a 2-render semaphore."""
     with _RENDER_SEMAPHORE:
         out_buf = io.BytesIO()
-        img.convert("RGB").save(out_buf, format="PNG", optimize=True)
+        img.convert("RGB").save(out_buf, format="PNG", compress_level=1, optimize=False)
         png_bytes = out_buf.getvalue()
+    set_cached_board_image(banner_path.stem, png_bytes)
     try:
         banner_path.write_bytes(png_bytes)
     except Exception:
@@ -1473,9 +1494,14 @@ def render_single_player_banner_png(
     sig_str = f"player_v1:{name}:{t_clean}:{pos}:{no}:{pts}:{reb}:{ast}"
     sig = hashlib.md5(sig_str.encode("utf-8")).hexdigest()[:12]
     banner_path = _BANNER_DIR / f"banner_player_{sig}.png"
+    mem_hit = get_cached_board_image(banner_path.stem)
+    if mem_hit is not None:
+        return mem_hit
     if banner_path.exists():
         try:
-            return banner_path.read_bytes()
+            cached_bytes = banner_path.read_bytes()
+            set_cached_board_image(banner_path.stem, cached_bytes)
+            return cached_bytes
         except Exception:
             pass
 
