@@ -19,7 +19,7 @@ from core.cache.redis import (
     settle_prediction_hit,
     update_user_streak,
 )
-from core.db.models import PredictionVote, UserAccountState
+from core.db.models import Game, PredictionVote, UserAccountState
 from core.db.session import get_session_factory
 from core.logging import get_logger
 
@@ -181,6 +181,51 @@ async def hydrate_user_vote_from_db(
         return str(row.selected_team)
     except Exception:
         return None
+
+
+async def get_all_user_votes_with_games_db(
+    db: AsyncSession, user_hmac: str
+) -> list[dict[str, Any]]:
+    """
+    Fetch ALL persisted prediction votes for *user_hmac* joined with Game metadata
+    so cumulative season prediction stats never drop older games outside recent_results(limit=10).
+    """
+    try:
+        stmt = (
+            select(PredictionVote, Game)
+            .outerjoin(Game, Game.provider_id == PredictionVote.game_id)
+            .where(PredictionVote.user_hmac == user_hmac)
+            .order_by(Game.start_time.desc().nullslast(), PredictionVote.created_at.desc())
+        )
+        res = await db.execute(stmt)
+        rows = res.all()
+        out: list[dict[str, Any]] = []
+        for vote, game in rows:
+            if not isinstance(vote, PredictionVote):
+                continue
+            start_iso = ""
+            if game is not None and getattr(game, "start_time", None) is not None:
+                start_iso = game.start_time.isoformat()
+            elif getattr(vote, "created_at", None) is not None:
+                start_iso = vote.created_at.isoformat()
+            out.append({
+                "game_id": str(vote.game_id),
+                "user_pick": str(vote.selected_team),
+                "settled": bool(vote.settled),
+                "is_hit": vote.is_hit,
+                "home_team": str(game.home_team) if game is not None else "",
+                "away_team": str(game.away_team) if game is not None else "",
+                "status": str(game.status) if game is not None else ("FINAL" if vote.settled else "SCHEDULED"),
+                "home_score": game.home_score if game is not None else None,
+                "away_score": game.away_score if game is not None else None,
+                "period": game.period if game is not None else 1,
+                "game_clock": game.game_clock if game is not None else "",
+                "start_time": start_iso,
+            })
+        return out
+    except Exception as exc:
+        logger.debug("Skipped DB full vote history fetch (non-fatal)", error=str(exc))
+        return []
 
 
 async def persist_settlement_db(

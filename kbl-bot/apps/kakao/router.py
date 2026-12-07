@@ -62,6 +62,7 @@ from core.config import get_settings
 from core.db.models import User
 from core.db.session import get_db
 from services.user.persistence import (
+    get_all_user_votes_with_games_db,
     hydrate_preferences_from_db,
     hydrate_user_points_and_streak_from_db,
     hydrate_user_vote_from_db,
@@ -675,14 +676,18 @@ async def _dispatch_command(
     ):
         today_games = await game_service.get_today_games(db)
         recent_games = await game_service.get_recent_results(db, limit=10)
+        db_votes = await get_all_user_votes_with_games_db(db, user_hmac)
+        db_vote_pick_map = {str(v["game_id"]): str(v["user_pick"]) for v in db_votes if v.get("user_pick")}
 
         all_games = []
         seen_ids = set()
-        for g in (today_games or []) + (recent_games or []):
+        for g in (today_games or []) + (recent_games or []) + db_votes:
             gid = str(g.get("game_id"))
-            if gid not in seen_ids:
+            if gid and gid not in seen_ids:
                 seen_ids.add(gid)
                 all_games.append(g)
+
+        all_games.sort(key=lambda g: str(g.get("start_time") or ""), reverse=True)
 
         results = []
         hits = 0
@@ -698,7 +703,7 @@ async def _dispatch_command(
             h_score = g.get("home_score")
             a_score = g.get("away_score")
 
-            user_pick = await get_user_prediction_for_game(user_hmac, gid)
+            user_pick = db_vote_pick_map.get(gid) or await get_user_prediction_for_game(user_hmac, gid)
             if not user_pick:
                 user_pick = await hydrate_user_vote_from_db(db, user_hmac, gid)
             if not user_pick:
