@@ -2619,8 +2619,8 @@ def build_cheering_response(
         is_closed = c.get("is_closed", False)
         status = c.get("status", "SCHEDULED")
 
-        filled = max(1, min(9, round(h_pct / 10)))
-        bar = ("🟥" * filled) + ("🟦" * (10 - filled))
+        filled = max(0, min(10, round(h_pct / 10)))
+        bar = f"{h_pct}% " + ("█" * filled) + ("░" * (10 - filled)) + f" {a_pct}%"
 
         if is_closed:
             if status == "FINAL":
