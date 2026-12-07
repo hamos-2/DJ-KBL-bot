@@ -60,16 +60,11 @@ def kst_day_bounds_utc(target_date: date) -> tuple[datetime, datetime]:
     return start_kst.astimezone(UTC), end_kst.astimezone(UTC)
 
 
-def _sort_news_by_team_relevance(
-    news_items: list[dict[str, Any]], team: str
-) -> list[dict[str, Any]]:
-    """
-    Sort news items so dedicated articles featuring *team*'s stars, head coach,
-    or club name prominently appear at the top, pushing generic multi-game roundups down.
+_HOMONYM_PLAYERS = {"이정현", "최승욱"}
 
-    Dynamically extracts active players and head coach from RosterManager (no hardcoding),
-    ensuring automatic adaptation across seasons and in-season roster movements.
-    """
+
+def _get_team_member_keywords(team: str) -> set[str]:
+    """Extract active players (including foreign surnames) and head coach for *team*."""
     try:
         from services.roster.manager import get_roster_manager
 
@@ -84,21 +79,51 @@ def _sort_news_by_team_relevance(
 
     coach = str(lineup.get("head_coach") or "")
     starters = [s.get("name", "") for s in lineup.get("starters", [])]
-    player_keywords: set[str] = set()
+    keywords: set[str] = set()
 
     for s in starters:
+        if len(s) >= 2:
+            keywords.add(s)
         for part in s.split():
             if len(part) >= 2:
-                player_keywords.add(part)
+                keywords.add(part)
     for p in team_players:
         p_name = str(p.get("name") or "")
         if len(p_name) >= 2:
-            player_keywords.add(p_name)
+            keywords.add(p_name)
+        for part in p_name.split():
+            if len(part) >= 2:
+                keywords.add(part)
     if coach and len(coach) >= 2:
-        player_keywords.add(coach)
+        keywords.add(coach)
+    return keywords
 
-    def _parse_news_timestamp(item: dict[str, Any]) -> float:
-        """Extract a sortable epoch timestamp (seconds) from created_at or formatted time text."""
+
+def _item_belongs_to_team(item: dict[str, Any], team: str, member_keywords: set[str]) -> bool:
+    """Return True if a news item mentions *team* or one of its unambiguous players/coach."""
+    title = item.get("title", "")
+    desc = item.get("description", "")
+    if team in title or team in desc:
+        return True
+    unambiguous = member_keywords - _HOMONYM_PLAYERS
+    return any(k in title for k in unambiguous)
+
+
+def _sort_news_by_team_relevance(
+    news_items: list[dict[str, Any]], team: str
+) -> list[dict[str, Any]]:
+    """
+    Sort news items by calendar date descending first, then by same-day club perspective
+    (featuring *team*'s stars, head coach, or club-subject framing ahead of opponent-victory
+    headlines), and finally by exact publish timestamp descending.
+
+    Dynamically extracts active players and head coach from RosterManager (no hardcoding),
+    ensuring automatic adaptation across seasons and in-season roster movements.
+    """
+    player_keywords = _get_team_member_keywords(team) if team else set()
+
+    def _parse_news_dt(item: dict[str, Any]) -> datetime | None:
+        """Extract a KST datetime from created_at or formatted time text."""
         import re as _re
         from datetime import timedelta, timezone
 
@@ -111,24 +136,24 @@ def _sort_news_by_team_relevance(
                 dt = datetime.fromisoformat(iso_str)
                 if dt.tzinfo is None:
                     dt = dt.replace(tzinfo=kst_tz)
-                return dt.timestamp()
+                return dt.astimezone(kst_tz)
             except Exception:
                 pass
 
         time_txt = str(item.get("time") or "").strip()
         if not time_txt:
-            return 0.0
+            return None
 
         # Relative Korean time strings: "15분전", "3시간전", "2일전"
         m_min = _re.search(r"(\d+)\s*분\s*전", time_txt)
         if m_min:
-            return (now_kst - timedelta(minutes=int(m_min.group(1)))).timestamp()
+            return now_kst - timedelta(minutes=int(m_min.group(1)))
         m_hr = _re.search(r"(\d+)\s*시간\s*전", time_txt)
         if m_hr:
-            return (now_kst - timedelta(hours=int(m_hr.group(1)))).timestamp()
+            return now_kst - timedelta(hours=int(m_hr.group(1)))
         m_day = _re.search(r"(\d+)\s*일\s*전", time_txt)
         if m_day:
-            return (now_kst - timedelta(days=int(m_day.group(1)))).timestamp()
+            return now_kst - timedelta(days=int(m_day.group(1)))
 
         # Full date: "2026.12.07" or "2026-12-07 23:47"
         m_full = _re.search(r"(20\d{2})[.\-/](\d{1,2})[.\-/](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?", time_txt)
@@ -137,7 +162,7 @@ def _sort_news_by_team_relevance(
                 y, mo, d = int(m_full.group(1)), int(m_full.group(2)), int(m_full.group(3))
                 hh = int(m_full.group(4) or 0)
                 mm = int(m_full.group(5) or 0)
-                return datetime(y, mo, d, hh, mm, tzinfo=kst_tz).timestamp()
+                return datetime(y, mo, d, hh, mm, tzinfo=kst_tz)
             except ValueError:
                 pass
 
@@ -153,35 +178,76 @@ def _sort_news_by_team_relevance(
                 # Handle season year rollover (e.g. Jan viewing Dec articles from previous year)
                 if (dt - now_kst).days > 180:
                     dt = datetime(year - 1, mo, d, hh, mm, tzinfo=kst_tz)
-                return dt.timestamp()
+                return dt
             except ValueError:
                 pass
 
-        return 0.0
+        return None
 
-    def _score(item: dict[str, Any]) -> int:
+    _opponent_victory_verbs = (
+        "꺾고", "꺾은", "제압", "완파", "대파", "대승", "완승", "신승",
+        "물리치", "잡고", "눌러", "누르고", "눌렀", "격파", "승리 공식", "승리",
+    )
+    other_clubs = [
+        c for c in ("SK", "DB", "KT", "LG", "정관장", "KCC", "한국가스공사", "가스공사", "현대모비스", "모비스", "소노", "삼성")
+        if c != team and c not in team and team not in c
+    ]
+
+    def _perspective_score(item: dict[str, Any]) -> int:
         title = item.get("title", "")
         has_player = any(k in title for k in player_keywords)
+        has_team = team in title
+        team_pos = title.find(team) if has_team else -1
+        opp_positions = [title.find(c) for c in other_clubs if c in title]
+        opp_before_team = bool(opp_positions and team_pos >= 0 and min(opp_positions) < team_pos)
+        team_is_subject = (
+            has_team
+            and not opp_before_team
+            and any(p in title for p in (f"{team},", f"{team}는", f"{team}가", f"{team}의"))
+        )
+
+        # Detect headlines framed around an opponent defeating *team*
+        # (e.g. "LG, 85-61로 SK 완파", "LG, SK에 24점 차 대승", "SK 상대 LG의 승리 공식")
+        team_is_defeated_obj = False
+        if has_team and not team_is_subject and any(v in title for v in _opponent_victory_verbs):
+            after_team = title[team_pos:]
+            if any(v in after_team[:18] for v in _opponent_victory_verbs) or opp_before_team:
+                team_is_defeated_obj = True
+
         has_team_prominent = (
             title.startswith(f"[{team}")
             or title.startswith(f"'{team}")
-            or f" {team} " in title
+            or (0 <= team_pos <= 10 and not opp_before_team)
             or f"{team}," in title
             or f"{team}는" in title
             or f"{team}가" in title
             or f"{team}의" in title
         )
-        if has_player and has_team_prominent:
+
+        # Tier 0: Dedicated club/player/coach article (not opponent-victory framing)
+        if (has_player and not team_is_defeated_obj) or (has_team_prominent and not team_is_defeated_obj):
             return 0
+        # Tier 1: Mentions club's player/coach even in a loss recap
         if has_player:
             return 1
-        if has_team_prominent:
+        # Tier 2: Neutral match report mentioning club (not opponent-victory framing)
+        if has_team and not team_is_defeated_obj:
             return 2
-        if team in title:
+        # Tier 3: Opponent victory headline where *team* is only mentioned as defeated opponent
+        if has_team:
             return 3
         return 4
 
-    return sorted(news_items, key=lambda it: (-_parse_news_timestamp(it), _score(it)))
+    def _sort_key(item: dict[str, Any]) -> tuple[int, int, float]:
+        dt = _parse_news_dt(item)
+        if dt is None:
+            return (0, _perspective_score(item), 0.0)
+        # 1st: Calendar date (newest day ALWAYS wins)
+        # 2nd: Same-day club perspective score (team's own player/coach/subject beats opponent victory)
+        # 3rd: Exact publish timestamp descending within same day & perspective tier
+        return (-dt.date().toordinal(), _perspective_score(item), -dt.timestamp())
+
+    return sorted(news_items, key=_sort_key)
 
 
 class GameService:
@@ -564,9 +630,10 @@ class GameService:
                 all_news = json.loads(raw_worker)
                 if not team:
                     return all_news
+                member_kw = _get_team_member_keywords(team)
                 team_news = [
                     item for item in all_news
-                    if team in item.get("title", "") or team in item.get("description", "")
+                    if _item_belongs_to_team(item, team, member_kw)
                 ]
                 if len(team_news) >= 10:
                     team_news = _sort_news_by_team_relevance(team_news, team)
@@ -583,10 +650,11 @@ class GameService:
             items = parse_daum_news_html("", recent, team=team)
 
         if items and team:
-            # Keep only articles mentioning the selected team when team-specific news is requested
+            # Keep articles mentioning the selected team or its unambiguous players/head coach
+            member_kw = _get_team_member_keywords(team)
             strict_team_items = [
                 it for it in items
-                if team in it.get("title", "") or team in it.get("description", "")
+                if _item_belongs_to_team(it, team, member_kw)
             ]
             if strict_team_items:
                 items = _sort_news_by_team_relevance(strict_team_items, team)

@@ -431,3 +431,20 @@ def test_team_news_sorted_newest_first() -> None:
         "점프볼 · 12.05 19:22",
     ]
 
+
+def test_team_news_same_day_prefers_club_perspective_over_opponent_victory() -> None:
+    """Within the same day, losing team's own coach/player story beats opponent-victory headlines."""
+    from services.game.service import _sort_news_by_team_relevance
+
+    articles = [
+        {"title": "LG, 85-61로 SK 완파하며 단독 5위", "time": "경남도민일보 · 12.07 23:10", "created_at": "2026-12-07T23:10:00"},
+        {"title": "전희철 SK 감독 '안영준 공백 아쉬워, 다음 경기 반등'", "time": "점프볼 · 12.07 22:30", "created_at": "2026-12-07T22:30:00"},
+        {"title": "'안영준 부상 OUT' 서울 SK, 원주 DB 82-65 승", "time": "스포츠조선 · 12.05 19:40", "created_at": "2026-12-05T19:40:00"},
+    ]
+    sk_ordered = _sort_news_by_team_relevance(articles, "SK")
+    # 12.07 still comes before 12.05, and on 12.07 SK's own coach story beats LG's victory headline
+    assert "전희철" in sk_ordered[0]["title"]
+    assert "완파" in sk_ordered[1]["title"]
+    assert "12.05" in sk_ordered[2]["time"]
+
+

@@ -496,6 +496,25 @@ class DaumSportsDataProvider(SportsDataProvider):
             if team:
                 for glist in per_game_articles:
                     match_articles.extend(glist)
+                # Also merge club-specific Daum Search articles so losing teams still get
+                # dedicated coach interviews, injury updates, and team-centric stories.
+                try:
+                    search_resp = await client.get(
+                        _DAUM_SEARCH_URL,
+                        params={"w": "news", "q": f"프로농구 {team}"},
+                        timeout=2.0,
+                    )
+                    if search_resp.status_code == 200:
+                        search_items = parse_daum_news_html(
+                            search_resp.text, recent_games=None, team=team
+                        )
+                        for s_item in search_items:
+                            s_url = str(s_item.get("url") or "")
+                            if s_url and s_url not in seen_urls:
+                                seen_urls.add(s_url)
+                                match_articles.append(s_item)
+                except Exception as exc:
+                    logger.debug("Club search news merge skipped", team=team, error=str(exc))
                 match_articles.sort(key=lambda a: str(a.get("created_at") or ""), reverse=True)
             else:
                 # Interleave round-robin across recent games so general news covers all recent matchups
@@ -506,7 +525,7 @@ class DaumSportsDataProvider(SportsDataProvider):
                             match_articles.append(glist[idx])
 
             if len(match_articles) >= 3:
-                return match_articles[:25]
+                return match_articles[:30]
 
         season_full = get_current_season_full()
         queries = (
