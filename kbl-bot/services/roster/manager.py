@@ -65,6 +65,7 @@ class RosterManager:
         # Working in-memory copies initialized from official baseline
         self._lineups: dict[str, dict[str, Any]] = copy.deepcopy(kbl_data.TEAM_LINEUPS)
         self._players: list[dict[str, Any]] = copy.deepcopy(kbl_data.KBL_PLAYERS)
+        self._photo_ids: dict[str, str] = {}
         self._last_synced_at: str | None = None
         self._transactions: list[dict[str, Any]] = []
 
@@ -596,11 +597,14 @@ class RosterManager:
 
             # Auto-register official KBL player_id -> Daum CDN headshot URL for mid-season arrivals & rookies
             if np.get("player_id"):
-                try:
-                    from services.content.lineup_board import register_player_photo_id
-                    register_player_photo_id(name, str(np["player_id"]))
-                except Exception:
-                    pass
+                pid_str = str(np["player_id"]).strip()
+                if pid_str.isdigit():
+                    self._photo_ids[name] = pid_str
+                    try:
+                        from services.content.lineup_board import register_player_photo_id
+                        register_player_photo_id(name, pid_str)
+                    except Exception:
+                        pass
 
             exact_p = next(
                 (p for p in self._players if p["name"] == name and p["team"] == team),
@@ -669,11 +673,16 @@ class RosterManager:
         payload = {
             "lineups": self._lineups,
             "players": self._players,
+            "photo_ids": self._photo_ids,
             "last_synced_at": self._last_synced_at,
             "version": "1.0",
         }
         await save_dynamic_roster_cache(payload)
-        logger.info("Roster state saved to Redis cache (integrity verified)", players_count=len(self._players))
+        logger.info(
+            "Roster state saved to Redis cache (integrity verified)",
+            players_count=len(self._players),
+            photo_ids_count=len(self._photo_ids),
+        )
 
     async def load_from_cache(self) -> bool:
         """
@@ -705,8 +714,21 @@ class RosterManager:
                 return False
 
             self._last_synced_at = cached.get("last_synced_at")
+            cached_photo_ids = cached.get("photo_ids")
+            if isinstance(cached_photo_ids, dict) and cached_photo_ids:
+                from services.content.lineup_board import register_player_photo_id
+                for p_name, p_id in cached_photo_ids.items():
+                    if p_name and p_id:
+                        pid_str = str(p_id).strip()
+                        if pid_str.isdigit():
+                            self._photo_ids[str(p_name)] = pid_str
+                            register_player_photo_id(str(p_name), pid_str)
             self._sync_back_to_kbl_data()
-            logger.info("Restored dynamic roster from Redis cache (integrity verified)", players_count=len(self._players))
+            logger.info(
+                "Restored dynamic roster from Redis cache (integrity verified)",
+                players_count=len(self._players),
+                photo_ids_count=len(self._photo_ids),
+            )
             return True
 
         return False

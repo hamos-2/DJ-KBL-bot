@@ -228,6 +228,18 @@ PLAYER_PHOTO_URLS: dict[str, str] = {
     "이동근": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291962.jpg",
     "손유찬": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291946.jpg",
     "구민교": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291949.jpg",
+    "고찬유": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291943.jpg",
+    "존 무니": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291883.jpg",
+    "한재혁": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291950.jpg",
+    "이해솔": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291960.jpg",
+    "송정우": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291956.jpg",
+    "김승우": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291963.jpg",
+    "김두진": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291958.jpg",
+    "장지민": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291941.jpg",
+    "차민석": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291362.jpg",
+    "김서원": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291937.jpg",
+    "심주언": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291936.jpg",
+    "김선우": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291865.jpg",
 }
 
 import time

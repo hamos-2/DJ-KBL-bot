@@ -185,3 +185,58 @@ class TestRosterIntegrityRules:
         ok, errors = roster_mgr.verify_roster_integrity()
         assert ok is False
         assert any("김선형 found in SK bench" in e for e in errors)
+
+
+class TestPlayerPhotoSync:
+    def test_newly_mapped_active_players_have_official_photo_urls(self) -> None:
+        from services.content.lineup_board import PLAYER_PHOTO_URLS
+
+        expected_ids = {
+            "존 무니": "291883",
+            "김승우": "291963",
+            "고찬유": "291943",
+            "한재혁": "291950",
+            "이해솔": "291960",
+            "송정우": "291956",
+            "김두진": "291958",
+            "장지민": "291941",
+            "차민석": "291362",
+            "김서원": "291937",
+            "심주언": "291936",
+            "김선우": "291865",
+        }
+        for name, pid in expected_ids.items():
+            assert name in PLAYER_PHOTO_URLS
+            assert PLAYER_PHOTO_URLS[name].endswith(f"/{pid}.jpg")
+
+    @pytest.mark.asyncio
+    async def test_photo_ids_roundtrip_through_redis_cache(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from services.content.lineup_board import PLAYER_PHOTO_URLS
+
+        stored: dict = {}
+
+        async def _fake_save(payload: dict) -> None:
+            stored.clear()
+            stored.update(payload)
+
+        async def _fake_get() -> dict | None:
+            return stored or None
+
+        monkeypatch.setattr("services.roster.manager.save_dynamic_roster_cache", _fake_save)
+        monkeypatch.setattr("services.roster.manager.get_dynamic_roster_cache", _fake_get)
+
+        mgr1 = RosterManager()
+        mgr1.sync_from_naver_season_roster([
+            {"name": "테스트신인", "team": "SK", "pos": "G", "no": "99", "gp": 1, "pts": 4.0, "player_id": "299999"}
+        ])
+        await mgr1.save_to_cache()
+        assert stored.get("photo_ids", {}).get("테스트신인") == "299999"
+
+        # Simulate fresh API process without the dynamic photo URL in memory
+        PLAYER_PHOTO_URLS.pop("테스트신인", None)
+        mgr2 = RosterManager()
+        loaded = await mgr2.load_from_cache()
+        assert loaded is True
+        assert PLAYER_PHOTO_URLS.get("테스트신인", "").endswith("/299999.jpg")
+        # Clean up test entry
+        PLAYER_PHOTO_URLS.pop("테스트신인", None)
