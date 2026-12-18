@@ -1083,5 +1083,43 @@ class TestProBasketballBotFeatures:
                 "👋 또 오셨군요, 반가워요! 우리 팀 서울 SK 나이츠 소식을 준비했어요."
             )
 
+    def test_standings_and_player_rankings_bidirectional_quick_replies(self) -> None:
+        """Team standings must expose '선수순위' first, and player rankings must expose '팀순위' first."""
+        from apps.kakao.builder import build_player_rankings_response, build_team_standings_response
+
+        team_resp = build_team_standings_response(
+            [{"rank": 1, "team": "정관장", "wins": 15, "losses": 7, "wpct": 0.682, "gb": "0.0", "streak": "2연승"}]
+        )
+        t_qrs = team_resp.template.quickReplies
+        assert t_qrs[0].label == "선수순위"
+        assert t_qrs[0].messageText == "선수순위"
+        assert t_qrs[-1].label == "홈으로"
+
+        player_resp = build_player_rankings_response(
+            [{"rank": 1, "name": "이정현", "team": "소노", "value": 3.1}], category="tpm"
+        )
+        p_qrs = player_resp.template.quickReplies
+        assert p_qrs[0].messageText == "팀순위"
+        assert p_qrs[-1].messageText == "처음으로"
+
+    async def test_player_rankings_tpm_never_falls_back_to_pts(self) -> None:
+        """When provider omits 'tpm', get_player_rankings('tpm') must derive 3PM from RosterManager, not pts."""
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from services.game.service import GameService
+
+        fake_provider = MagicMock()
+        gs = GameService(fake_provider)
+        cached_without_tpm = {
+            "pts": [
+                {"rank": 1, "name": "패리스 배스", "team": "KT", "value": 30.2},
+                {"rank": 2, "name": "헨리 엘런슨", "team": "DB", "value": 25.6},
+            ]
+        }
+        with patch("services.game.service.get_player_rankings_cache", new=AsyncMock(return_value=cached_without_tpm)):
+            top5 = await gs.get_player_rankings("tpm")
+        assert len(top5) == 5
+        assert all(float(p["value"]) < 10.0 for p in top5), f"Unexpected pts fallback in tpm: {top5}"
+
+
 
 

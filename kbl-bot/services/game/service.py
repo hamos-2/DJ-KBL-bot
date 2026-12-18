@@ -594,13 +594,41 @@ class GameService:
             if not cached:
                 cached = get_default_player_rankings()
 
-        raw_list = cached.get(category, cached.get("pts", []))
+        raw_list = list(cached.get(category) or [])
         defaults = get_default_player_rankings().get(category, [])
 
         if len(raw_list) >= 5:
             return raw_list[:5]
 
-        # Blend: live leader at #1 + distinct top default players for ranks 2..5
+        # When provider omits a category (e.g. Daum Hermes omits 3-point made 'tpm'),
+        # derive live 2026-27 leaders from RosterManager (continuously synced from Naver Sports).
+        if category in ("pts", "reb", "ast", "tpm", "stl", "blk"):
+            try:
+                from services.roster.manager import get_roster_manager
+
+                active_players = get_roster_manager().get_players()
+                # Prefer regular rotation players (pts >= 5.0) to avoid 1-game bench outliers
+                qualified = [
+                    p for p in active_players
+                    if float(p.get(category) or 0.0) > 0.0 and float(p.get("pts") or 0.0) >= 5.0
+                ]
+                qualified.sort(key=lambda p: float(p.get(category) or 0.0), reverse=True)
+                seen_names = {p["name"] for p in raw_list if "name" in p}
+                for qp in qualified:
+                    if qp["name"] not in seen_names:
+                        raw_list.append({
+                            "rank": len(raw_list) + 1,
+                            "name": qp["name"],
+                            "team": qp.get("team", "?"),
+                            "value": round(float(qp.get(category) or 0.0), 1),
+                        })
+                        seen_names.add(qp["name"])
+                    if len(raw_list) >= 5:
+                        return raw_list[:5]
+            except Exception as exc:
+                logger.warning("Failed to derive player rankings from RosterManager", category=category, error=str(exc))
+
+        # Blend: live leaders + distinct top default players for remaining slots
         combined = [dict(p) for p in raw_list]
         seen_names = {p["name"] for p in combined if "name" in p}
         for dp in defaults:

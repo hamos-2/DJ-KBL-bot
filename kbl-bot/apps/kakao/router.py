@@ -1120,8 +1120,8 @@ async def _dispatch_command(
             fav_players, KBL_PLAYERS[:5], favorite_team=fav_team, base_url=base_url, today_stats_map=today_box_map
         )
 
-    # 4. Team Standings (팀순위)
-    if u_compact in ("팀순위", "순위", "구단순위", "정규리그순위", "kbl순위", "KBL순위"):
+    # 4. Team Standings (팀순위 / 팀·선수순위)
+    if u_compact in ("팀순위", "순위", "구단순위", "정규리그순위", "kbl순위", "KBL순위", "팀/선수순위", "팀·선수순위", "팀선수순위"):
         standings = await game_service.get_team_standings(db)
         return build_team_standings_response(standings, favorite_team=fav_team)
 

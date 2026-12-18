@@ -2033,10 +2033,23 @@ def build_team_standings_response(
         )
         outputs.append(card2)
 
+    standings_quick_replies: list[QuickReply] = [
+        QuickReply(label="선수순위", messageText="선수순위"),
+        QuickReply(label="득점", messageText="득점순위"),
+        QuickReply(label="리바운드", messageText="리바운드순위"),
+        QuickReply(label="어시스트", messageText="어시스트순위"),
+        QuickReply(label="3점슛", messageText="3점슛순위"),
+        QuickReply(label="스틸", messageText="스틸순위"),
+        QuickReply(label="블록슛", messageText="블록순위"),
+        QuickReply(label="오늘 경기", messageText="오늘 경기"),
+        QuickReply(label="일정", messageText="일정"),
+        QuickReply(label="홈으로", messageText="처음으로"),
+    ]
+
     return KakaoSkillResponse(
         template=KakaoTemplate(
             outputs=outputs,
-            quickReplies=MAIN_MENU_QUICK_REPLIES,
+            quickReplies=standings_quick_replies,
         )
     )
 
@@ -2101,14 +2114,14 @@ def build_player_rankings_response(
     )
 
     player_rank_quick_replies: list[QuickReply] = [
+        QuickReply(label="🏆 팀순위", messageText="팀순위"),
         QuickReply(label="🏀 득점", messageText="득점순위"),
         QuickReply(label="🏀 어시스트", messageText="어시스트순위"),
         QuickReply(label="🏀 리바운드", messageText="리바운드순위"),
+        QuickReply(label="🏀 3점슛", messageText="3점슛순위"),
         QuickReply(label="🏀 블록슛", messageText="블록순위"),
         QuickReply(label="🏀 스틸", messageText="스틸순위"),
-        QuickReply(label="🏀 3점슛", messageText="3점슛순위"),
         QuickReply(label="⭐ 관심선수", messageText="관심선수"),
-        QuickReply(label="🏆 팀순위", messageText="팀순위"),
         QuickReply(label="📅 오늘 경기", messageText="오늘 경기"),
         QuickReply(label="🏠 홈으로", messageText="처음으로"),
     ]
