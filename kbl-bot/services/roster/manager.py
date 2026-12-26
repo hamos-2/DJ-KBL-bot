@@ -521,19 +521,20 @@ class RosterManager:
                     "stl": float(n_rec["stl"]) if n_rec else 0.6,
                     "blk": float(n_rec["blk"]) if n_rec else 0.3,
                 }
-                # Remove from any former club's starters/bench (except homonyms like 이정현)
-                if name != "이정현":
-                    for other_t, other_info in self._lineups.items():
-                        if other_t != norm_t:
-                            other_info["key_bench"] = [
-                                b for b in other_info.get("key_bench", []) if b != name
-                            ]
                 self._players.append(new_p)
             else:
                 if no and no != "0":
                     existing_p["no"] = no
                 if pos:
                     existing_p["pos"] = pos
+
+            # Always scrub non-homonym starters from every other club's key_bench to prevent Ghost player errors
+            if name not in {"이정현", "최승욱"}:
+                for other_t, other_info in self._lineups.items():
+                    if other_t != norm_t:
+                        other_info["key_bench"] = [
+                            b for b in other_info.get("key_bench", []) if b != name
+                        ]
 
             normalized_starters.append({"pos": pos, "name": name, "no": no})
 

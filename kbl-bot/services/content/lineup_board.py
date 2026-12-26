@@ -240,6 +240,10 @@ PLAYER_PHOTO_URLS: dict[str, str] = {
     "김서원": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291937.jpg",
     "심주언": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291936.jpg",
     "김선우": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291865.jpg",
+    "나지어 브룩스": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291964.jpg",
+    "우성희": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291940.jpg",
+    "드완 에르난데스": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291580.jpg",
+    "최준환": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291951.jpg",
 }
 
 import time
