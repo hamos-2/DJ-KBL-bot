@@ -244,6 +244,7 @@ PLAYER_PHOTO_URLS: dict[str, str] = {
     "우성희": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291940.jpg",
     "드완 에르난데스": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291580.jpg",
     "최준환": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291951.jpg",
+    "이관우": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291952.jpg",
 }
 
 import time

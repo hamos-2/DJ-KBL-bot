@@ -33,3 +33,7 @@ deploy/alerts/
 *alert_state.json
 *watchdog.log
 
+
+# Local DB/Redis backups (never commit)
+backups/
+*.sql.gz
