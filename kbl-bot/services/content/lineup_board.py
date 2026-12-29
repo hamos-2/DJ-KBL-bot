@@ -184,7 +184,7 @@ PLAYER_PHOTO_URLS: dict[str, str] = {
     "박정웅": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291746.jpg",
     "문유현": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291857.jpg",
     "송한준": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291858.jpg",
-    "데이본 리드": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291888.jpg",
+    "데이본 리드": "https://sports-phinf.pstatic.net/player/kbl/default/291888.png",
     "라건아": "https://t1.daumcdn.net/media/img-section/sports13/player/10/290524.jpg",
     "김준일": "https://t1.daumcdn.net/media/img-section/sports13/player/10/290781.jpg",
     "정성우": "https://t1.daumcdn.net/media/img-section/sports13/player/10/290901.jpg",
@@ -223,7 +223,7 @@ PLAYER_PHOTO_URLS: dict[str, str] = {
     "스카티 제임스": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291881.jpg",
     "오마리 스펠맨": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291475.jpg",
     "제로드 존스": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291626.jpg",
-    "올루페미 올루조비": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291889.jpg",
+    "올루페미 올루조비": "https://sports-phinf.pstatic.net/player/kbl/default/291889.png",
     "이채형": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291934.jpg",
     "이동근": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291962.jpg",
     "손유찬": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291946.jpg",
@@ -235,13 +235,13 @@ PLAYER_PHOTO_URLS: dict[str, str] = {
     "송정우": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291956.jpg",
     "김승우": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291963.jpg",
     "김두진": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291958.jpg",
-    "장지민": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291941.jpg",
+    "장지민": "https://sports-phinf.pstatic.net/player/kbl/default/291941.png",
     "차민석": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291362.jpg",
     "김서원": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291937.jpg",
     "심주언": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291936.jpg",
     "김선우": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291865.jpg",
     "나지어 브룩스": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291964.jpg",
-    "우성희": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291940.jpg",
+    "우성희": "https://sports-phinf.pstatic.net/player/kbl/default/291940.png",
     "드완 에르난데스": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291580.jpg",
     "최준환": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291951.jpg",
     "이관우": "https://t1.daumcdn.net/media/img-section/sports13/player/10/291952.jpg",
@@ -503,10 +503,18 @@ def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageF
 
 
 _AVATAR_CACHE_TTL_SEC = 14 * 86400  # Refresh player portraits every 14 days for transfers & new season shoots
+# Daum CDN returns a 5,998-byte gray silhouette PNG with HTTP 200 when a player has no uploaded portrait
+_DAUM_PLACEHOLDER_MD5 = "62a4c14f94d5b0c92dd50280d20b5280"
+_DAUM_PLAYER_URL_RE = re.compile(r"/sports13/player/10/(\d+)\.jpg$")
+
+
+def _is_daum_placeholder(content: bytes) -> bool:
+    """Return True if *content* is Daum CDN's default gray 'no photo' silhouette."""
+    return len(content) == 5998 and hashlib.md5(content).hexdigest() == _DAUM_PLACEHOLDER_MD5
 
 
 def _download_image_cached(url: str | None) -> Image.Image | None:
-    """Download an image (player avatar or team logo) with 14-day TTL local disk caching and retry."""
+    """Download an image (player avatar or team logo) with 14-day TTL caching and Naver CDN fallback."""
     if not url:
         return None
     if url.endswith("/static/kbl-bot-logo.png"):
@@ -518,7 +526,7 @@ def _download_image_cached(url: str | None) -> Image.Image | None:
             except Exception:
                 pass
     norm_url = url.replace("http://", "https://")
-    key = hashlib.md5(norm_url.encode("utf-8")).hexdigest()
+    key = hashlib.md5(f"v2_{norm_url}".encode("utf-8")).hexdigest()
     cache_path = _AVATAR_DIR / f"{key}.png"
     stale_fallback_exists = False
     if cache_path.exists():
@@ -531,21 +539,32 @@ def _download_image_cached(url: str | None) -> Image.Image | None:
         except Exception:
             pass
 
-    for attempt in range(2):
-        try:
-            resp = httpx.get(
-                norm_url,
-                headers={"User-Agent": "Mozilla/5.0"},
-                verify=_get_tls_verify(),
-                timeout=4.5,
-            )
-            if resp.status_code == 200 and len(resp.content) > 100:
-                with Image.open(io.BytesIO(resp.content)) as im:
-                    img = im.convert("RGBA")
-                img.save(cache_path, format="PNG")
-                return img
-        except Exception:
-            continue
+    # Build candidate URLs: if Daum CDN returns its blank silhouette or 404, try Naver Sports official CDN
+    candidate_urls = [norm_url]
+    m_daum = _DAUM_PLAYER_URL_RE.search(norm_url)
+    if m_daum:
+        candidate_urls.append(f"https://sports-phinf.pstatic.net/player/kbl/default/{m_daum.group(1)}.png")
+
+    for cand_url in candidate_urls:
+        for _attempt in range(2):
+            try:
+                resp = httpx.get(
+                    cand_url,
+                    headers={"User-Agent": "Mozilla/5.0"},
+                    verify=_get_tls_verify(),
+                    timeout=4.5,
+                )
+                if resp.status_code == 200 and len(resp.content) > 100:
+                    if _is_daum_placeholder(resp.content):
+                        break  # Skip Daum's empty gray silhouette and try Naver CDN fallback
+                    with Image.open(io.BytesIO(resp.content)) as im:
+                        img = im.convert("RGBA")
+                    img.save(cache_path, format="PNG")
+                    return img
+                if resp.status_code == 404:
+                    break
+            except Exception:
+                continue
 
     if stale_fallback_exists:
         try:

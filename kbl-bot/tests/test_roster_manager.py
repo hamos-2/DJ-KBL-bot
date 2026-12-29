@@ -207,7 +207,7 @@ class TestPlayerPhotoSync:
         }
         for name, pid in expected_ids.items():
             assert name in PLAYER_PHOTO_URLS
-            assert PLAYER_PHOTO_URLS[name].endswith(f"/{pid}.jpg")
+            assert PLAYER_PHOTO_URLS[name].endswith((f"/{pid}.jpg", f"/{pid}.png"))
 
     @pytest.mark.asyncio
     async def test_photo_ids_roundtrip_through_redis_cache(self, monkeypatch: pytest.MonkeyPatch) -> None:
